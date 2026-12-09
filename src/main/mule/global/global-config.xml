@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:os="http://www.mulesoft.org/schema/mule/os" xmlns:secure-properties="http://www.mulesoft.org/schema/mule/secure-properties"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/secure-properties http://www.mulesoft.org/schema/mule/secure-properties/current/mule-secure-properties.xsd
+http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd">
+	<secure-properties:config name="Secure_Properties_Config" doc:name="Secure Properties Config" doc:id="a97daf11-8c5f-4755-b53f-5bc9291d2c92" file="properties\config-${mule.env}-secure.yaml" key="${mule.key}" />
+	<configuration-properties doc:name="Configuration properties" doc:id="c77cc952-fa16-491e-928b-7337cf390b61" file="properties\config-${mule.env}.yaml" doc:description="Env properties"/>
+	<configuration-properties doc:name="Configuration properties" doc:id="dc61741b-ab32-4564-83bf-e21e6627f142" file="properties\common\common.yaml" doc:description="Common properties"/>
+	<os:object-store name="Object_store" doc:name="Object store" doc:id="9d8aae1f-1799-450b-be22-1e8eaedc3f30" />
+</mule>

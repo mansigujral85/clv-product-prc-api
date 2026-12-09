@@ -1,0 +1,135 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns:os="http://www.mulesoft.org/schema/mule/os"
+	xmlns:salesforce="http://www.mulesoft.org/schema/mule/salesforce"
+	xmlns:netsuite="http://www.mulesoft.org/schema/mule/netsuite"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="
+        http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+        http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd
+        http://www.mulesoft.org/schema/mule/salesforce http://www.mulesoft.org/schema/mule/salesforce/current/mule-salesforce.xsd
+        http://www.mulesoft.org/schema/mule/netsuite http://www.mulesoft.org/schema/mule/netsuite/current/mule-netsuite.xsd">
+
+	<flow name="ipcrm-products-upsert-netsuite-main-flow">
+		<scheduler doc:name="Start: Process"
+			disallowConcurrentExecution="true">
+			<scheduling-strategy>
+				<fixed-frequency frequency="${scheduler.frequency}"
+					timeUnit="MINUTES" />
+			</scheduling-strategy>
+		</scheduler>
+
+		<ee:transform doc:name="Init Execution Context">
+			<ee:variables>
+				<ee:set-variable variableName="executionId">#[correlationId]
+				</ee:set-variable>
+				<ee:set-variable variableName="processName">#[p('app.processName')]
+				</ee:set-variable>
+				<ee:set-variable variableName="processId">#[flow.name]
+				</ee:set-variable>
+				<ee:set-variable variableName="currentRunStartTime">#[now() as String
+					{format: "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'"}]
+				</ee:set-variable>
+				<ee:set-variable variableName="errorFlagDeltaRun">#[false]
+				</ee:set-variable>
+				<ee:set-variable variableName="errorFlag">#[false]
+				</ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+
+		<os:retrieve doc:name="Get LastSuccessfulRunTime"
+			key="ipcrm_product_last_successful_run" objectStore="Object_store"
+			target="lastSuccessfulRunTime">
+			<os:default-value><![CDATA[#[Mule::p('productSync.defaultLastSuccessfulRunTime')]]]></os:default-value>
+		</os:retrieve>
+
+		<!-- [STUDIO:"Query SFDC Products"]<flow-ref doc:name="Query SFDC Products" 
+			name="sub-query-sfdc-products" /> [STUDIO] -->
+
+		<choice doc:name="Check if Product records are present">
+			<when
+				expression="#[!isEmpty(payload) and !isEmpty(payload[0].Id)]">
+				<!-- Shape 56: [Sub]: Products_Upsert_[NetSuite] (per record) -->
+				<foreach doc:name="For Each Product2 Record"
+					collection="#[payload]">
+					<!-- [STUDIO:"sub-products-upsert-netsuite"]<flow-ref doc:name="sub-products-upsert-netsuite" 
+						name="sub-products-upsert-netsuite" /> [STUDIO] -->
+				</foreach>
+			</when>
+			<otherwise>
+				<logger level="INFO" doc:name="No Product Records Found"
+					message="#['No IPCRM Product2 records returned for ExecutionID: ' ++ vars.executionId]" />
+			</otherwise>
+		</choice>
+
+		<choice doc:name="Check if product failed during Upsert in NS">
+			<when expression="#[vars.errorFlagDeltaRun == true]">
+				<!-- Shape 44: Send Error Email (synchronous exception logging removes 
+					need for 10s sleep) -->
+				<!-- [STUDIO:"send-error-email-sub-flow"]<flow-ref doc:name="send-error-email-sub-flow" 
+					name="send-error-email-sub-flow" /> [STUDIO] -->
+			</when>
+			<otherwise>
+				<choice doc:name="Update Watermark if Delta Run">
+					<when expression="#[p('productSync.isFullLoad') != 'true']">
+						<os:store doc:name="Store LastSuccessfulRunTime"
+							key="ipcrm_product_last_successful_run"
+							objectStore="Object_store">
+							<os:value><![CDATA[#[vars.currentRunStartTime]]]></os:value>
+						</os:store>
+					</when>
+				</choice>
+				<logger level="INFO"
+					doc:name="Process Completed Successfully"
+					message="#['Process Completed Successfully. ExecutionID: ' ++ vars.executionId]" />
+			</otherwise>
+		</choice>
+
+		<!-- Shape 5 (Catch Branch): Unhandled Technical Error Handler -->
+		<error-handler>
+			<on-error-continue enableNotifications="true"
+				logException="true" type="ANY" doc:name="Catch Technical Error">
+				<!-- Shape 45 & 46: Set Technical Error & Email Properties -->
+				<ee:transform
+					doc:name="Set Technical Error &amp; Email Context">
+					<ee:variables>
+						<ee:set-variable variableName="errorMessage">#[error.description
+							default 'Unhandled technical error']
+						</ee:set-variable>
+						<ee:set-variable variableName="severity">#[p('errorHandling.severityHigh')]
+						</ee:set-variable>
+						<ee:set-variable variableName="errorType">#[p('errorHandling.errorTypeTechnical')]
+						</ee:set-variable>
+						<ee:set-variable variableName="errorFlag">#[true]
+						</ee:set-variable>
+						<ee:set-variable variableName="emailFrom">#[p('errorHandling.email.fromAddress')]
+						</ee:set-variable>
+						<ee:set-variable variableName="emailTo">#[p('errorHandling.email.technicalReportTo')]
+						</ee:set-variable>
+						<ee:set-variable variableName="emailSubject">#[vars.processName
+							++ p('errorHandling.email.subjectTechnical')]
+						</ee:set-variable>
+						<ee:set-variable variableName="docTrackingId">#[vars.originalProduct.IPCRM_NetSuite_Product_ID__c
+							default vars.executionId]
+						</ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+
+				<!-- Shape 48: Log Error Message -->
+				<logger level="ERROR" doc:name="Log Error Message"
+					message="#['Mule Error for Product :: ' ++ vars.errorMessage]" />
+
+				<!-- Shape 51, 50, 47: Generate Error Payload & Handle Exception -->
+				<!-- [STUDIO:"handle-document-exception-sub-flow"]<flow-ref doc:name="handle-document-exception-sub-flow" 
+					name="handle-document-exception-sub-flow" /> [STUDIO] -->
+
+				<!-- Shape 52: [SUB]_Check_ErrorFlag_SendEmail -->
+				<!-- [STUDIO:"send-error-email-sub-flow"]<flow-ref doc:name="send-error-email-sub-flow" 
+					name="send-error-email-sub-flow" /> [STUDIO] -->
+			</on-error-continue>
+		</error-handler>
+	</flow>
+</mule>

@@ -1,0 +1,31 @@
+# Local Properties
+
+app:
+  processName: "[IPCRM]_Products_Upsert_[NetSuite]"
+
+scheduler:
+  frequency: "15" # minutes
+
+productSync:
+  isFullLoad: "false"
+  singleRecordRun: "false"
+  productId: "01t4B000001YHdA"
+  billingSystem: "NetSuite"
+  defaultLastSuccessfulRunTime: "2000-07-07T07:18:28.000-07:00"
+
+netsuite:
+  includeChildren: "true"
+  subsidiary:
+    externalId: "2000"
+    name: "Camelot Holdings (Jersey) Limited"
+
+errorHandling:
+  severityHigh: "HIGH"
+  errorTypeTechnical: "TECHNICAL"
+  errorTypeFunctional: "FUNCTIONAL"
+  email:
+    fromAddress: ""
+    technicalReportTo: "tech-support@clarivate.com"
+    functionalReportTo: "func-support@clarivate.com"
+    subjectTechnical: " - Technical Error"
+    subjectFunctional: " - Functional Error"
