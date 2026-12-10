@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<sub-flow name="common-request-sub-flow"
+		doc:id="df4a664d-60f1-4eb2-9e5c-16dbf2599dcc">
+		<logger level="INFO" doc:name="Start"
+			doc:id="154379b6-2a7b-4e0f-9160-3fc1b634e411"
+			message='#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;	correlationId: vars.executionId default correlationId,&#10;	flow: flow.name ++ " :START",&#10;	app: app.name,&#10;	timestamp: now() &gt;&gt; "UTC"&#10;}]' />
+		<http:request doc:name="Common Request"
+			doc:id="f1f232a8-56d7-48a9-a808-c285481f865f"
+			config-ref="HTTP_Request_config"
+			method="${vars.httpOperation.method}"
+			path="${vars.httpOperation.path}">
+			<http:body><![CDATA[#[vars.httpOperation.payload default {}]]]></http:body>
+			<http:headers><![CDATA[#[vars.httpOperation.headers default {}]]]></http:headers>
+			<http:query-params><![CDATA[#[vars.httpOperation.queryParameters default {}]]]></http:query-params>
+		</http:request>
+		<logger level="INFO" doc:name="End"
+			doc:id="f61f9c87-fe12-487d-a126-47554d10627f"
+			message='#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;	correlationId: vars.executionId default correlationId,&#10;	flow: flow.name ++ " :END",&#10;	app: app.name,&#10;	timestamp: now() &gt;&gt; "UTC"&#10;}]' />
+	</sub-flow>
+
+
+</mule>

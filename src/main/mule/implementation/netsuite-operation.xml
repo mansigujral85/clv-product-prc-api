@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="
+        http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+
+	<sub-flow name="products-upsert-netsuite-sub-flow">
+		<logger level="INFO" doc:name="Start"
+			doc:id="d175ca29-be71-4363-9dc3-f23a0af7bbe8"
+			message='#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;	correlationId: vars.executionId default correlationId,&#10;	flow: flow.name ++ " :START",&#10;	app: app.name,&#10;	timestamp: now() &gt;&gt; "UTC"&#10;}]' />
+		<set-variable variableName="originalProduct" value="#[payload]" doc:name="Save Original Product2"/>
+
+        <choice doc:name="Check Bundle Product">
+            <when expression="#[(lower((payload.IPCRM_Bundle_Product__c default '') as String)) contains 'false']">
+
+                <ee:transform doc:name="Set Netsuite request">
+                    <ee:message>
+                        <ee:set-payload resource="dwl/ip-product-to-netsuite-item-upsert.dwl"/>
+                    </ee:message>
+                </ee:transform>
+
+                <ee:transform doc:name="Validate NetSuite Payload">
+                    <ee:variables>
+                        <ee:set-variable variableName="validationError" resource="dwl/validate-ns-item.dwl"/>
+                    </ee:variables>
+                </ee:transform>
+
+                <choice doc:name="Valid for NetSuite Upsert?">
+                    <when expression="#[isEmpty(vars.validationError)]">
+
+                        <ee:transform doc:name="Set httpOperation for NetSuite Sys API">
+                            <ee:variables>
+                                <ee:set-variable variableName="httpOperation" resource="dwl/build-netsuite-http-operation.dwl"/>
+                            </ee:variables>
+                        </ee:transform>
+
+                        <!-- Invoke clv-netsuite-sys-api via common HTTP request sub-flow -->
+						<try doc:name="Try NetSuite Sys API Upsert">
+                            <flow-ref doc:name="common-request-sub-flow"
+                                      name="common-request-sub-flow"
+                                      target="nsResponse" doc:id="6728af49-4c30-4d86-972d-4b1e85eb5c5e"/>
+
+                            <choice doc:name="Upsert Succeeded?">
+                                <when expression="#[(vars.nsResponse.success default vars.nsResponse.status.isSuccess default false) as Boolean]">
+                                    <logger level="INFO" doc:name="Log Success Response"
+                                            message="#['Success Response ID: ' ++ ((vars.nsResponse.id default vars.nsResponse.internalId default vars.nsResponse.baseRef.internalId) default '') ++ ' | ExternalID: ' ++ (vars.originalProduct.IPCRM_NetSuite_Product_ID__c default '')]"/>
+                                </when>
+                                <otherwise>
+                                    <ee:transform doc:name="Capture NetSuite Functional Error">
+                                        <ee:variables>
+                                            <ee:set-variable variableName="recordError"><![CDATA[%dw 2.0
+output application/java
+---
+vars.nsResponse.errors[0].message
+    default vars.nsResponse.errorMessage
+    default vars.nsResponse.message
+    default "Unknown NetSuite upsert error"]]></ee:set-variable>
+                                        </ee:variables>
+                                    </ee:transform>
+                                    <logger level="WARN" doc:name="Log NetSuite Functional Error"
+                                            message="#['NetSuite Upsert Failed | ExternalID: ' ++ (vars.originalProduct.IPCRM_NetSuite_Product_ID__c default '') ++ ' | Error: ' ++ vars.recordError]"/>
+                                    <set-variable variableName="failedRecords" doc:name="Append NS Failure"
+                                                  value="#[(vars.failedRecords default []) + [{ trackingId: vars.originalProduct.IPCRM_NetSuite_Product_ID__c, errorType: p('errorHandling.errorTypeFunctional'), errorMessage: vars.recordError }]]"/>
+                                </otherwise>
+                            </choice>
+
+                            <error-handler>
+                                <on-error-continue type="ANY" doc:name="On Error Continue" enableNotifications="true" logException="true">
+                                    <ee:transform doc:name="Handle Functional Error">
+                                        <ee:variables>
+                                            <ee:set-variable variableName="recordError"><![CDATA[%dw 2.0
+output application/java
+---
+error.errorMessage.payload.errors[0].message
+    default error.errorMessage.payload.message
+    default error.errorMessage.payload.errorMessage
+    default error.description]]></ee:set-variable>
+                                        </ee:variables>
+                                    </ee:transform>
+                                    <logger level="WARN" doc:name="Log Functional Error"
+                                            message="#['NetSuite Sys API 4xx | ExternalID: ' ++ (vars.originalProduct.IPCRM_NetSuite_Product_ID__c default '') ++ ' | Error: ' ++ vars.recordError]"/>
+                                    <set-variable variableName="failedRecords" doc:name="Append Failure"
+                                                  value="#[(vars.failedRecords default []) + [{ trackingId: vars.originalProduct.IPCRM_NetSuite_Product_ID__c, errorType: p('errorHandling.errorTypeFunctional'), errorMessage: vars.recordError }]]"/>
+                                
+</on-error-continue>
+                            </error-handler>
+                        </try>
+                    </when>
+
+                    <otherwise>
+                        <!-- Mandatory Fields or Revenue Item Category rejection -->
+                        <logger level="WARN" doc:name="Log Validation Rejection"
+                                message="#['Product Rejected | ExternalID: ' ++ (vars.originalProduct.IPCRM_NetSuite_Product_ID__c default '') ++ ' | ' ++ vars.validationError]"/>
+                        <set-variable variableName="failedRecords" doc:name="Append Validation Failure"
+                                      value="#[(vars.failedRecords default []) + [{ trackingId: vars.originalProduct.IPCRM_NetSuite_Product_ID__c, errorType: p('errorHandling.errorTypeFunctional'), errorMessage: vars.validationError }]]"/>
+                    </otherwise>
+                </choice>
+            </when>
+
+            <otherwise>
+                <logger level="WARN" doc:name="Log Bundle Product Rejection"
+                        message="#['Product Rejected (Bundle Enabled) | ExternalID: ' ++ (vars.originalProduct.IPCRM_NetSuite_Product_ID__c default '')]"/>
+                <set-variable variableName="failedRecords" doc:name="Append Bundle Rejection"
+                              value="#[(vars.failedRecords default []) + [{ trackingId: vars.originalProduct.IPCRM_NetSuite_Product_ID__c, errorType: p('errorHandling.errorTypeFunctional'), errorMessage: 'Bundle Products is enabled; the Product creation/update has been rejected.' }]]"/>
+            </otherwise>
+        </choice>
+		<logger level="INFO" doc:name="End" doc:id="9d481ffa-2e07-44ea-8d94-adf16ab81d27" message='#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;	correlationId: vars.executionId default correlationId,&#10;	flow: flow.name ++ " :END",&#10;	app: app.name,&#10;	timestamp: now() &gt;&gt; "UTC"&#10;}]' />
+    
+</sub-flow>
+
+</mule>

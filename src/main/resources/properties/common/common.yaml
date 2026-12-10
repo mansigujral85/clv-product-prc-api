@@ -1,1 +1,31 @@
 # Common Properties
+
+# HTTP
+http:
+  port: "8081"
+  request:
+    resposneTimeout: "60000"
+
+# App
+app:
+  processName: "[IPCRM]_Products_Upsert_[NetSuite]"
+
+# Object Store
+objectStore:
+  watermarkKey: "ipcrm_product_last_successful_run"
+  
+# Salesforce
+sfdcIpcrm:
+  protocol: "HTTPS"
+  port: "443"
+  basePath: "/api/v1"
+  transactionsPath: "/transactions"
+  responseTimeout: "60000"
+      
+# Netsuite
+netsuite:
+  protocol: "HTTPS"
+  port: "443"
+  basePath: "/api/v1"
+  transactionsPath: "/transactions"
+  responseTimeout: "60000"

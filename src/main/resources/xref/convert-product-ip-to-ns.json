@@ -1,0 +1,58 @@
+{
+  "exclude": {
+    "nsField": "_exclude",
+    "internalId": null
+  },
+  "normal": {
+    "nsField": "_normal",
+    "internalId": null
+  },
+  "software": {
+    "nsField": "_software",
+    "internalId": null
+  },
+  "asAllowed": {
+    "nsField": "_asAllowed",
+    "internalId": null
+  },
+  "never": {
+    "nsField": "_never",
+    "internalId": null
+  },
+  "Revenue Arrangement Creation": {
+    "nsField": "_revenueArrangementCreation",
+    "internalId": "-1"
+  },
+  "Revenue Arrangement": {
+    "nsField": "_revenueArrangementCreation",
+    "internalId": "-1"
+  },
+  "Project Progress": {
+    "nsField": "_projectProgress",
+    "internalId": "-4"
+  },
+  "Fulfillment": {
+    "nsField": "_fulfillment",
+    "internalId": "-3"
+  },
+  "Billing": {
+    "nsField": "_billing",
+    "internalId": "-2"
+  },
+  "Normal": {
+    "nsField": "_normal",
+    "internalId": null
+  },
+  "Exclude": {
+    "nsField": "_exclude",
+    "internalId": null
+  },
+  "Software": {
+    "nsField": "_software",
+    "internalId": null
+  },
+  "Project Revenue Event": {
+    "nsField": "_projectRevenueEvent",
+    "internalId": "-7"
+  }
+}

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd">
+	<sub-flow name="send-error-email-sub-flow" doc:id="4325a355-db49-402f-841e-6f53227b0366" >
+		<logger level="INFO" doc:name="Start" doc:id="f97b4708-233a-48d0-86b5-545c3159ff5f" message='#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;	correlationId: vars.executionId default correlationId,&#10;	flow: flow.name ++ " :START",&#10;	app: app.name,&#10;	timestamp: now() &gt;&gt; "UTC"&#10;}]' />
+		<logger level="INFO" doc:name="End" doc:id="24c101a7-ca7b-43f6-a5e3-921784f604ee" message='#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;	correlationId: vars.executionId default correlationId,&#10;	flow: flow.name ++ " :END",&#10;	app: app.name,&#10;	timestamp: now() &gt;&gt; "UTC"&#10;}]' />
+	</sub-flow>
+</mule>

@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns:salesforce="http://www.mulesoft.org/schema/mule/salesforce"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/salesforce http://www.mulesoft.org/schema/mule/salesforce/current/mule-salesforce.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+
+	<sub-flow name="get-ipcrm-products-sub-flow">
+		<logger level="INFO" doc:name="Start"
+			doc:id="fce2abbc-8387-4817-9c18-7812fdc90af5"
+			message='#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;	correlationId: vars.executionId default correlationId,&#10;	flow: flow.name ++ " :START",&#10;	app: app.name,&#10;	timestamp: now() &gt;&gt; "UTC"&#10;}]' />
+		<choice doc:name="Log Delta Watermark if Delta Run">
+			<when expression="#[Mule::p('productSync.isFullLoad') != 'true']">
+				<logger level="INFO" doc:name="Log Last Successful Run Time"
+					message="#['Last Successful Run Time :' ++ (vars.lastSuccessfulRunTime default '')]" />
+			</when>
+		</choice>
+
+		<set-variable
+			value="#[%dw 2.0&#10;output application/java&#10;&#10;var isFullLoad      = (Mule::p('productSync.isFullLoad') default &quot;false&quot;) == &quot;true&quot;&#10;var singleRecordRun = (Mule::p('productSync.singleRecordRun') default &quot;false&quot;) == &quot;true&quot;&#10;var isSingleQuery   = isFullLoad and singleRecordRun&#10;var effectiveDate   = if (isFullLoad) Mule::p('productSync.defaultLastSuccessfulRunTime') else vars.lastSuccessfulRunTime&#10;---&#10;{&#10;    method: &quot;GET&quot;,&#10;    host: Mule::p('sfdcIpcrm.host'),&#10;    port: Mule::p('sfdcIpcrm.port'),&#10;    basePath: Mule::p('sfdcIpcrm.basePath'),&#10;    path: Mule::p('sfdcIpcrm.transactionsPath'),&#10;    headers: {&#10;        &quot;client_id&quot;: Mule::p('secure::sfdcIpcrm.clientId'),&#10;        &quot;client_secret&quot;: Mule::p('secure::sfdcIpcrm.clientSecret'),&#10;        &quot;x-correlation-id&quot;: vars.executionId default correlationId&#10;    },&#10;    queryParams: {&#10;        objectType: &quot;Product2&quot;,&#10;        operation: &quot;query&quot;,&#10;        billingSystem: Mule::p('productSync.billingSystem'),&#10;        (productId: Mule::p('productSync.productId')) if (isSingleQuery),&#10;        (lastModifiedDate: effectiveDate) if (!isSingleQuery)&#10;    } filterObject ((val) -&gt; !isEmpty(val))&#10;}]"
+			doc:name="vars: httpOperation"
+			doc:id="1d575882-5a37-4261-8512-4e5b4b9b74a9"
+			variableName="httpOperation" />
+		<flow-ref doc:name="common-request-sub-flow"
+			doc:id="41b55c2c-8e7e-4d76-ab2f-816ae86bae3f"
+			name="common-request-sub-flow" target="sfdcResponse"/>
+
+		<ee:transform doc:name="Normalize Product2 List">
+			<ee:variables>
+				<ee:set-variable variableName="productList"><![CDATA[%dw 2.0
+output application/java
+var raw = vars.sfdcResponse.records default vars.sfdcResponse
+---
+if (isEmpty(raw)) []
+else if (raw is Array) raw
+else [raw]]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<logger level="INFO" doc:name="End" doc:id="9f67aa77-1e34-4470-99fc-d4cdb2949e2a" message='#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;	correlationId: vars.executionId default correlationId,&#10;	flow: flow.name ++ " :END",&#10;	app: app.name,&#10;	timestamp: now() &gt;&gt; "UTC"&#10;}]' />
+	
+</sub-flow>
+</mule>

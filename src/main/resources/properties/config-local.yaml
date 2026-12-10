@@ -1,8 +1,5 @@
 # Local Properties
 
-app:
-  processName: "[IPCRM]_Products_Upsert_[NetSuite]"
-
 scheduler:
   frequency: "15" # minutes
 
@@ -13,6 +10,14 @@ productSync:
   billingSystem: "NetSuite"
   defaultLastSuccessfulRunTime: "2000-07-07T07:18:28.000-07:00"
 
+# Salesforce
+sf:
+  host: ""
+  queryParameters:
+    pdtId: "pdtId"
+    lmt: "lastModifiedTime"
+
+# Netsuite
 netsuite:
   includeChildren: "true"
   subsidiary:
