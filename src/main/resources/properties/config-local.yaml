@@ -1,7 +1,13 @@
 # Local Properties
 
+http:
+  defaultResponseTimeout: "60000"
+
 scheduler:
   frequency: "15" # minutes
+  products:
+    cron: "0 0 2 * * ?"
+  timezone: "America/New_York"
 
 productSync:
   isFullLoad: "false"
@@ -34,3 +40,38 @@ errorHandling:
     functionalReportTo: "func-support@clarivate.com"
     subjectTechnical: " - Technical Error"
     subjectFunctional: " - Functional Error"
+
+sapi:
+  ebs:
+    protocol: "https"
+    host: "clv-ebs-sys-api.example.com"
+    port: "443"
+    endpoint: "/api/v1/transactions"
+    responseTimeout: "120000"
+    clientId: "![ENCRYPTED_EBS_SAPI_CLIENT_ID]"
+    clientSecret: "![ENCRYPTED_EBS_SAPI_CLIENT_SECRET]"
+
+  salesforceIquest:
+    protocol: "https"
+    host: ""
+    port: "443"
+    endpoint: "/api/v1/transactions"
+    queryPath: "/services/data/v59.0/query"
+    responseTimeout: "120000"
+    clientId: "![ENCRYPTED_SFDC_SAPI_CLIENT_ID]"
+    clientSecret: "![ENCRYPTED_SFDC_SAPI_CLIENT_SECRET]"
+
+sfdc:
+  query:
+    batchSize: "2000"
+
+ebs:
+  defaultEnvironment: "DEV"
+  queryId:
+      products : "5"
+
+smtp:
+  host: "itmail100.aa1.pqe"
+  port: "25"
+  from: "webMethods@proquest.com"
+  fallbackTo: "support@proquest.com"
