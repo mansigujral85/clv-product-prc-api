@@ -6,7 +6,7 @@ http:
 scheduler:
   frequency: "15" # minutes
   products:
-    cron: "0 0 2 * * ?"
+    cron: "0 0 4 * * ?"
   timezone: "America/New_York"
 
 productSync:
@@ -56,19 +56,20 @@ sapi:
     host: ""
     port: "443"
     endpoint: "/api/v1/transactions"
-    queryPath: "/services/data/v59.0/query"
     responseTimeout: "120000"
     clientId: "![ENCRYPTED_SFDC_SAPI_CLIENT_ID]"
     clientSecret: "![ENCRYPTED_SFDC_SAPI_CLIENT_SECRET]"
 
-sfdc:
-  query:
-    batchSize: "2000"
-
 ebs:
   defaultEnvironment: "DEV"
   queryId:
-      products : "5"
+    products: "5"
+  tableName:
+    products: "PQINF.XXPQ_SFDC_PRODUCTS"
+  processName:
+    products: "DAILY EXTRACT PRODUCTS"
+  batchInsert:
+    size: "2000"
 
 smtp:
   host: "itmail100.aa1.pqe"
