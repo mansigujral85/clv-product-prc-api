@@ -2,13 +2,11 @@
 <mule xmlns="http://www.mulesoft.org/schema/mule/core"
 	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
 	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
-	xmlns:http="http://www.mulesoft.org/schema/mule/http"
 	xmlns:os="http://www.mulesoft.org/schema/mule/os"
 	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
 	xsi:schemaLocation="
         http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
         http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
-        http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
         http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd">
 
 	<flow name="ipcrm-products-upsert-netsuite-main-flow">
@@ -21,21 +19,16 @@
 		</scheduler>
 
 		<logger level="INFO" doc:name="Start"
-			doc:id="5b100601-40f7-4f75-9c84-1742e5600dd1"
+			doc:id="e4293edc-a253-4e92-8300-b99d4667cc2c"
 			message='#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;	correlationId: correlationId,&#10;	flow: flow.name ++ " :START",&#10;	app: app.name,&#10;	timestamp: now() &gt;&gt; "UTC"&#10;}]' />
 
-		<!-- Boomi Shapes 3 & 7: Initialize Execution Context -->
 		<ee:transform doc:name="Init Execution Context"
-			doc:id="29db7f49-9ef1-4afa-ae42-24720b917514">
+			doc:id="e2838eb4-c5d1-4c66-9d1b-66c578f8f377">
 			<ee:variables>
 				<ee:set-variable variableName="executionId"><![CDATA[%dw 2.0
 output application/java
 ---
 correlationId]]></ee:set-variable>
-				<ee:set-variable variableName="processName"><![CDATA[%dw 2.0
-output application/java
----
-Mule::p('app.processName')]]></ee:set-variable>
 				<ee:set-variable variableName="processId"><![CDATA[%dw 2.0
 output application/java
 ---
@@ -55,18 +48,15 @@ false]]></ee:set-variable>
 			</ee:variables>
 		</ee:transform>
 
-		<!-- Retrieve LastSuccessfulRunTime from Object Store v2 -->
 		<os:retrieve doc:name="Get LastSuccessfulRunTime"
 			key="${objectStore.watermarkKey}" objectStore="Object_store"
 			target="lastSuccessfulRunTime">
 			<os:default-value><![CDATA[#[Mule::p('productSync.defaultLastSuccessfulRunTime')]]]></os:default-value>
 		</os:retrieve>
 
-		<!-- Fetch Product2 records from clv-salesforce-ipcrm-sys-api -->
 		<flow-ref doc:name="get-ipcrm-products-sub-flow"
 			name="get-ipcrm-products-sub-flow" />
 
-		<!-- Boomi Shape 20: Check if Product records are present -->
 		<choice doc:name="Check if Product records are present">
 			<when
 				expression="#[!isEmpty(vars.productList) and !isEmpty(vars.productList[0].Id)]">
@@ -74,7 +64,6 @@ false]]></ee:set-variable>
 					message="#['Fetched ' ++ sizeOf(vars.productList) ++ ' Product2 record(s) from IPCRM | ExecutionID: ' ++ vars.executionId]" />
 				<foreach doc:name="For Each Product2 Record"
 					collection="#[vars.productList]">
-					<!-- Handoff to NetSuite validation, mapping & upsert sub-flow -->
 					<flow-ref doc:name="products-upsert-netsuite-sub-flow"
 						name="products-upsert-netsuite-sub-flow" />
 				</foreach>
@@ -85,8 +74,6 @@ false]]></ee:set-variable>
 			</otherwise>
 		</choice>
 
-		<!-- Boomi Branch 2 (Shapes 42, 43, 44): Functional Error Alert or Watermark 
-			Update -->
 		<choice doc:name="Any Failed Records?">
 			<when expression="#[!isEmpty(vars.failedRecords)]">
 				<ee:transform doc:name="Set Functional Email Context">
@@ -114,7 +101,7 @@ Mule::p('errorHandling.email.functionalReportTo')]]></ee:set-variable>
 						<ee:set-variable variableName="emailSubject"><![CDATA[%dw 2.0
 output application/java
 ---
-vars.processName ++ Mule::p('errorHandling.email.subjectFunctional')]]></ee:set-variable>
+flow.name ++ Mule::p('errorHandling.email.subjectFunctional')]]></ee:set-variable>
 					</ee:variables>
 				</ee:transform>
 				<flow-ref name="send-error-email-sub-flow"
@@ -134,14 +121,13 @@ vars.processName ++ Mule::p('errorHandling.email.subjectFunctional')]]></ee:set-
 		</choice>
 
 		<logger level="INFO" doc:name="End"
-			doc:id="2b1981e9-6c0f-4eb9-aae6-fa7fca9e8155"
+			doc:id="7d1a71d6-8d38-4e5b-a9d8-fef403d2ffdc"
 			message='#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;	correlationId: vars.executionId,&#10;	flow: flow.name ++ " :END",&#10;	app: app.name,&#10;	timestamp: now() &gt;&gt; "UTC"&#10;}]' />
 
 		<error-handler>
 			<on-error-continue enableNotifications="true"
 				logException="true" type="ANY" doc:name="On Error Continue">
 
-				<!-- Boomi Shapes 45 & 46: Set Process Error Data & Email Properties -->
 				<ee:transform
 					doc:name="Set Technical Error &amp; Email Context">
 					<ee:variables>
@@ -175,7 +161,7 @@ Mule::p('errorHandling.email.technicalReportTo')]]></ee:set-variable>
 						<ee:set-variable variableName="emailSubject"><![CDATA[%dw 2.0
 output application/java
 ---
-(vars.processName default Mule::p('app.processName')) ++ Mule::p('errorHandling.email.subjectTechnical')]]></ee:set-variable>
+flow.name ++ Mule::p('errorHandling.email.subjectTechnical')]]></ee:set-variable>
 						<ee:set-variable variableName="docTrackingId"><![CDATA[%dw 2.0
 output application/java
 ---
@@ -185,12 +171,9 @@ vars.originalProduct.IPCRM_NetSuite_Product_ID__c
 					</ee:variables>
 				</ee:transform>
 
-				<!-- Boomi Shape 48: Log Error Message -->
 				<logger level="ERROR" doc:name="Log Error Message"
 					message='#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;	correlationId: vars.executionId default correlationId,&#10;	flow: flow.name ++ " :ERROR",&#10;	app: app.name,&#10;	errorType: vars.errorType,&#10;	severity: vars.severity,&#10;	trackingId: vars.docTrackingId,&#10;	message: "Mule Error for Product :: " ++ (vars.errorMessage default "N/A"),&#10;	timestamp: now() &gt;&gt; "UTC"&#10;}]' />
 
-				<!-- Boomi Shape 50: Generate Error Payload (replaces Shape 51 dummy 
-					<ROOT/> + Map) -->
 				<ee:transform doc:name="Generate Error Payload">
 					<ee:message>
 						<ee:set-payload
@@ -198,12 +181,9 @@ vars.originalProduct.IPCRM_NetSuite_Product_ID__c
 					</ee:message>
 				</ee:transform>
 
-				<!-- Boomi Shape 47 (Branch 1): Handle Document Exceptions (synchronous 
-					-> no 10s sleep needed) -->
-				<!-- [STUDIO:"sub_error_handling"]<flow-ref doc:name="sub_error_handling"
+				<!-- [STUDIO:"sub_error_handling"]<flow-ref doc:name="sub_error_handling" 
 					name="sub_error_handling" /> [STUDIO] -->
 
-				<!-- Boomi Shape 52 (Branch 2): [SUB]_Check_ErrorFlag_SendEmail -->
 				<choice doc:name="Check Error Flag &amp; Send Email">
 					<when expression="#[vars.errorFlag == true]">
 						<flow-ref doc:name="send-error-email-sub-flow"

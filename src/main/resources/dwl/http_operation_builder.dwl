@@ -8,8 +8,8 @@ fun buildSapiOperation(sapiPrefix: String, opts: Object) = {
     path: p(sapiPrefix ++ '.endpoint'),
     responseTimeout: p(sapiPrefix ++ '.responseTimeout'),
     headers: {
-        "client_id": p(sapiPrefix ++ '.clientId'),
-        "client_secret": p(sapiPrefix ++ '.clientSecret'),
+        "client_id": p('secure::' ++ sapiPrefix ++ '.clientId'),
+        "client_secret": p('secure::' ++ sapiPrefix ++ '.clientSecret'),
         "x-correlation-id": opts.correlationId
     },
     body: {

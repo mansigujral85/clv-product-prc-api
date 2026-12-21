@@ -1,0 +1,101 @@
+# Configuration Properties
+
+http:
+  port: "8081"
+  request:
+    defaultResponseTimeout: "60000"
+
+scheduler:
+  frequency: "15"
+  products:
+    cron: "0 0 4 * * ?"
+  timezone: "America/New_York"
+
+objectStore:
+  watermarkKey: "ipcrm_product_last_successful_run"
+
+sapi:
+  ebs:
+    protocol: "https"
+    host: "clv-ebs-sys-api.example.com"
+    port: "443"
+    endpoint: "/api/v1/transactions"
+    responseTimeout: "120000"
+    clientId: "![ENCRYPTED_EBS_SAPI_CLIENT_ID]"
+    clientSecret: "![ENCRYPTED_EBS_SAPI_CLIENT_SECRET]"
+
+  salesforceIquest:
+    protocol: "https"
+    host: "clv-salesforce-iquest-sys-api.example.com"
+    port: "443"
+    endpoint: "/api/v1/transactions"
+    responseTimeout: "120000"
+    clientId: "![ENCRYPTED_SFDC_IQUEST_SAPI_CLIENT_ID]"
+    clientSecret: "![ENCRYPTED_SFDC_IQUEST_SAPI_CLIENT_SECRET]"
+
+  salesforceIpcrm:
+    protocol: "https"
+    host: "clv-salesforce-ipcrm-sys-api.example.com"
+    port: "443"
+    endpoint: "/api/v1/transactions"
+    responseTimeout: "60000"
+    clientId: "![ENCRYPTED_SFDC_IPCRM_SAPI_CLIENT_ID]"
+    clientSecret: "![ENCRYPTED_SFDC_IPCRM_SAPI_CLIENT_SECRET]"
+
+  netsuite:
+    protocol: "https"
+    host: "clv-netsuite-sys-api.example.com"
+    port: "443"
+    endpoint: "/api/v1/transactions"
+    responseTimeout: "60000"
+    clientId: "![ENCRYPTED_NETSUITE_SAPI_CLIENT_ID]"
+    clientSecret: "![ENCRYPTED_NETSUITE_SAPI_CLIENT_SECRET]"
+
+productSync:
+  isFullLoad: "false"
+  singleRecordRun: "false"
+  productId: "01t4B000001YHdA"
+  billingSystem: "NetSuite"
+  defaultLastSuccessfulRunTime: "2000-07-07T07:18:28.000-07:00"
+  sfdc:
+    objectType: "Product2"
+    operation: "query"
+  netsuite:
+    recordType: "NonInventorySaleItem"
+    operation: "upsert"
+
+netsuite:
+  includeChildren: "true"
+  subsidiary:
+    externalId: "2000"
+    name: "Camelot Holdings (Jersey) Limited"
+
+ebs:
+  defaultEnvironment: "DEV"
+  queryId:
+    products: "5"
+  tableName:
+    products: "PQINF.XXPQ_SFDC_PRODUCTS"
+  processName:
+    products: "DAILY EXTRACT PRODUCTS"
+  batchInsert:
+    size: "2000"
+
+smtp:
+  host: "itmail100.aa1.pqe"
+  port: "25"
+  from: "webMethods@proquest.com"
+  fallbackTo: "support@proquest.com"
+
+errorHandling:
+  sourceApplication: "IPCRM"
+  targetApplication: "NetSuite"
+  severityHigh: "HIGH"
+  errorTypeTechnical: "TECHNICAL"
+  errorTypeFunctional: "FUNCTIONAL"
+  email:
+    fromAddress: "alerts-local@clarivate.com"
+    technicalReportTo: "tech-support@clarivate.com"
+    functionalReportTo: "func-support@clarivate.com"
+    subjectTechnical: " - Technical Error"
+    subjectFunctional: " - Functional Error"

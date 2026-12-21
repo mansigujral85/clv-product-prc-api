@@ -74,8 +74,10 @@ buildSapiOperation('sapi.ebs', {
 					description="#['No SOQL query returned from eBS SAPI for query ID: ' ++ p('ebs.queryId.products')]"
 					doc:name="Raise Missing SOQL Error" />
 			</when>
-			<otherwise >
-				<logger level="INFO" doc:name="Log SOQL query present" doc:id="14392338-4e8f-41aa-b64e-3ecaf7f8d4cf" message="#['Successfully fetched the SOQL query']"/>
+			<otherwise>
+				<logger level="INFO" doc:name="Log SOQL query present"
+					doc:id="14392338-4e8f-41aa-b64e-3ecaf7f8d4cf"
+					message="#['Successfully fetched the SOQL query']" />
 			</otherwise>
 		
 </choice>
