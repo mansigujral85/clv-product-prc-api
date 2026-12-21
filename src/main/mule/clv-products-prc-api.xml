@@ -213,5 +213,41 @@ vars.originalProduct.IPCRM_NetSuite_Product_ID__c
 			</on-error-continue>
 		</error-handler>
 	</flow>
+	<flow name="product-data-to-sap-dropbox-main-flow" doc:id="7599f6a3-d67f-475b-b2ed-9ddc6cc98e3d" >
+		<scheduler doc:name="Scheduler" doc:id="3731c222-ee38-4633-bf39-23e5a259aaaf" >
+			<scheduling-strategy >
+				<fixed-frequency />
+			</scheduling-strategy>
+		</scheduler>
+		<ee:transform doc:name="Init Execution Context" doc:id="5c8eebaa-83de-4c44-8707-27afc92c0930" >
+			<ee:variables >
+				<ee:set-variable variableName="executionId" ><![CDATA[%dw 2.0
+output application/java
+---
+correlationId]]></ee:set-variable>
+				<ee:set-variable variableName="processName" ><![CDATA[%dw 2.0
+output application/java
+---
+Mule::p('app.processName')]]></ee:set-variable>
+				<ee:set-variable variableName="processId" ><![CDATA[%dw 2.0
+output application/java
+---
+flow.name]]></ee:set-variable>
+				<ee:set-variable variableName="currentRunStartTime" ><![CDATA[%dw 2.0
+output application/java
+---
+now() as String {format: "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'"}]]></ee:set-variable>
+				<ee:set-variable variableName="failedRecords" ><![CDATA[%dw 2.0
+output application/java
+---
+[]]]></ee:set-variable>
+				<ee:set-variable variableName="errorFlag" ><![CDATA[%dw 2.0
+output application/java
+---
+false]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<logger level="INFO" doc:name="Start" doc:id="b86e8f32-1d23-40b7-ab7e-6f1017cad4c2" message='#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;	correlationId: vars.executionId,&#10;	flow: flow.name ++ " :START",&#10;	app: app.name,&#10;	timestamp: now() &gt;&gt; "UTC"&#10;}]' />
+	</flow>
 
 </mule>

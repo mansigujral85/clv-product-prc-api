@@ -1,0 +1,262 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+      xmlns:db="http://www.mulesoft.org/schema/mule/db"
+      xmlns:sftp="http://www.mulesoft.org/schema/mule/sftp"
+      xmlns:crypto="http://www.mulesoft.org/schema/mule/crypto"
+      xmlns:compression="http://www.mulesoft.org/schema/mule/compression"
+      xmlns:email="http://www.mulesoft.org/schema/mule/email"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="
+        http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+        http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd
+        http://www.mulesoft.org/schema/mule/sftp http://www.mulesoft.org/schema/mule/sftp/current/mule-sftp.xsd
+        http://www.mulesoft.org/schema/mule/crypto http://www.mulesoft.org/schema/mule/crypto/current/mule-crypto.xsd
+        http://www.mulesoft.org/schema/mule/compression http://www.mulesoft.org/schema/mule/compression/current/mule-compression.xsd
+        http://www.mulesoft.org/schema/mule/email http://www.mulesoft.org/schema/mule/email/current/mule-email.xsd
+        http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+
+    <!-- =====================================================================
+         GLOBAL CONFIGS  (values come from config-${mule.env}.yaml / secure props)
+         ===================================================================== -->
+    <configuration-properties file="config-${mule.env}.yaml"/>
+
+    <!-- Boomi: Product data TQM connection (bdd36196...) -->
+    <db:config name="TQM_Database_Config" doc:name="Database Config (HYPERPRD TQM)">
+        <db:generic-connection
+            url="${db.url}"
+            driverClassName="${db.driver}"
+            user="${db.user}"
+            password="${secure::db.password}"/>
+    </db:config>
+
+    <!-- Boomi: SAP DROPBOX SFTP connection (bc02e7d8...) -->
+    <sftp:config name="SAP_Dropbox_SFTP_Config" doc:name="SFTP Config (SAP DROPBOX)">
+        <sftp:connection
+            host="${sftp.host}"
+            port="${sftp.port}"
+            username="${sftp.user}"
+            password="${secure::sftp.password}"
+            workingDir="${sftp.workingDir}"/>
+    </sftp:config>
+
+    <!-- Boomi: PGP certificate e840ea7d... (env specific) -->
+    <!-- NOTE: configure the PGP key/keyring in Anypoint Studio (Crypto module -> PGP config) -->
+    <crypto:pgp-config name="SAP_PGP_Config" doc:name="Crypto PGP Config"/>
+
+    <!-- Boomi: [Common] error email -->
+    <email:smtp-config name="Error_SMTP_Config" doc:name="Email SMTP Config">
+        <email:smtps-connection
+            host="${smtp.host}"
+            port="${smtp.port}"
+            user="${smtp.user}"
+            password="${secure::smtp.password}"/>
+    </email:smtp-config>
+
+    <!-- Boomi: [Common] ServiceNow REST connection (f2eeb32b...) -->
+    <http:request-config name="ServiceNow_HTTP_Config" doc:name="HTTP Request (ServiceNow)">
+        <http:request-connection
+            protocol="HTTPS"
+            host="${snow.host}"
+            port="${snow.port}">
+            <http:authentication>
+                <http:basic-authentication
+                    username="${snow.user}"
+                    password="${secure::snow.password}"/>
+            </http:authentication>
+        </http:request-connection>
+    </http:request-config>
+
+    <!-- =====================================================================
+         MAIN FLOW  (Boomi: HYPERPRD_Product-Data_to_SAP_DROPBOX)
+         maxConcurrency=1  ->  Boomi allowSimultaneous="false"
+         ===================================================================== -->
+    <flow name="product-data-to-sap-dropbox-flow" maxConcurrency="1">
+
+        <!-- Boomi: Start shape -->
+        <scheduler doc:name="Scheduler">
+            <scheduling-strategy>
+                <cron expression="${scheduler.cron}" timeZone="${scheduler.timezone}"/>
+            </scheduling-strategy>
+        </scheduler>
+
+        <!-- Boomi: Set Execution Id + Set: Execution Properties (Groovy) -->
+        <set-variable variableName="executionId" value="#[correlationId]" doc:name="Set executionId"/>
+        <set-variable variableName="processName" value="HYPERPRD_Product-Data_to_SAP_DROPBOX" doc:name="Set processName"/>
+        <set-variable variableName="processId" value="${process.id}" doc:name="Set processId"/>
+
+        <logger level="INFO" doc:name="Log start"
+                message="#['Starting ' ++ vars.processName ++ ' executionId=' ++ vars.executionId]"/>
+
+        <!-- Boomi: Try/Catch shape -->
+        <try doc:name="Try">
+
+            <!-- Boomi: Product data TQM (Database Get) -->
+            <db:select config-ref="TQM_Database_Config" doc:name="Select product data (TQM)">
+                <db:sql><![CDATA[
+                    SELECT *
+                    FROM   TQM_PRODUCT_DATA   -- TODO: replace with SQL from Boomi operation f789c6db...
+                ]]></db:sql>
+            </db:select>
+
+            <!-- Boomi: stopProcessingIfZeroDocuments=false. Remove this choice to keep Boomi behaviour -->
+            <choice doc:name="Any rows?">
+                <when expression="#[sizeOf(payload) > 0]">
+
+                    <!-- Boomi: Product data mapping (map fd0fd985...) + UTF-8 encoding -->
+                    <ee:transform doc:name="Map product data -> flat file (UTF-8)">
+                        <ee:message>
+                            <ee:set-payload><![CDATA[%dw 2.0
+output application/csv
+    separator="|",
+    header=true,
+    encoding="UTF-8"
+---
+// TODO: replace with real field mapping from Boomi map fd0fd985...
+payload map (row) -> {
+    PRODUCT_ID:   row.PRODUCT_ID,
+    PRODUCT_NAME: row.PRODUCT_NAME,
+    STATUS:       row.STATUS
+}]]></ee:set-payload>
+                        </ee:message>
+                    </ee:transform>
+
+                    <!-- Boomi: Set Output Filename (AGPD_<ENV>_yyyyMMdd_HHmmss.txt.gz.pgp) -->
+                    <set-variable variableName="fileName" doc:name="Set fileName"
+                        value="#['AGPD_' ++ p('env') ++ '_' ++ (now() as String {format: 'yyyyMMdd_HHmmss'}) ++ '.txt.gz.pgp']"/>
+                    <set-variable variableName="remoteDir" value="${sftp.remoteDirectory}" doc:name="Set remoteDir"/>
+
+                    <!-- Boomi: Compressing the file (confirm ZIP vs GZIP with SAP; extension says .gz) -->
+                    <compression:compress doc:name="Compress (GZIP)">
+                        <compression:compressor>
+                            <compression:gzip-compressor/>
+                        </compression:compressor>
+                    </compression:compress>
+
+                    <!-- Boomi: PGP Encryption (cert e840ea7d...) -->
+                    <crypto:pgp-encrypt config-ref="SAP_PGP_Config"
+                                        keyId="${pgp.publicKeyId}"
+                                        doc:name="PGP Encrypt"/>
+
+                    <!-- Boomi: SFTP Write -->
+                    <sftp:write config-ref="SAP_Dropbox_SFTP_Config"
+                                path="#[vars.remoteDir ++ '/' ++ vars.fileName]"
+                                mode="CREATE_NEW"
+                                doc:name="SFTP Write (SAP DROPBOX)"/>
+
+                    <logger level="INFO" doc:name="Log success"
+                            message="#['File delivered: ' ++ vars.fileName]"/>
+                </when>
+                <otherwise>
+                    <logger level="WARN" doc:name="No rows"
+                            message="No product data returned from TQM - file not created"/>
+                </otherwise>
+            </choice>
+
+            <!-- Boomi: Catch branch -> error handling -->
+            <error-handler>
+                <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate">
+                    <set-variable variableName="errorMessage"
+                                  value="#[error.description default error.detailedDescription]"
+                                  doc:name="Set errorMessage"/>
+                    <flow-ref name="common-error-handler-subflow" doc:name="Common error handler"/>
+                </on-error-propagate>
+            </error-handler>
+        </try>
+
+        <!-- Boomi: Return Documents / Stop -->
+        <logger level="INFO" doc:name="Log end"
+                message="#['Completed ' ++ vars.processName]"/>
+    </flow>
+
+    <!-- =====================================================================
+         COMMON ERROR HANDLER
+         Boomi: Notify Error -> Set ErrorData -> Set EmailProperties ->
+                Generate Error payload -> [SUB]_Error_Handling_Process -> Throw Exception
+         ===================================================================== -->
+    <sub-flow name="common-error-handler-subflow">
+
+        <!-- Boomi: Notify Error -->
+        <logger level="ERROR" doc:name="Notify Error"
+                message="#['Exception is : ' ++ (vars.errorMessage default '')]"/>
+
+        <!-- Boomi: Set ErrorData (Severity HIGH, Type TECHNICAL) -->
+        <set-variable variableName="severity"  value="${error.severity.high}"    doc:name="Severity"/>
+        <set-variable variableName="errorType" value="${error.type.technical}"   doc:name="Error type"/>
+
+        <!-- Boomi: Set Email Properties (To from CRT_Integration_Properties) -->
+        <set-variable variableName="emailTo"
+                      value="${error.mail.to}"
+                      doc:name="Email To (replace with CRT lookup if needed)"/>
+
+        <!-- Send technical error email -->
+        <try doc:name="Try email">
+            <email:send config-ref="Error_SMTP_Config"
+                        fromAddress="${error.mail.from}"
+                        subject="#[vars.processName ++ ' execution completed with errors']"
+                        doc:name="Send error email">
+                <email:to-addresses>
+                    <email:to-address value="#[vars.emailTo]"/>
+                </email:to-addresses>
+                <email:body contentType="text/plain">
+                    <email:content><![CDATA[#[
+                        "Process: " ++ vars.processName ++
+                        "\nExecutionId: " ++ vars.executionId ++
+                        "\nSeverity: " ++ vars.severity ++
+                        "\nError: " ++ vars.errorMessage
+                    ]]]></email:content>
+                </email:body>
+            </email:send>
+            <error-handler>
+                <on-error-continue doc:name="Ignore email failure">
+                    <logger level="WARN" message="Failed to send error email"/>
+                </on-error-continue>
+            </error-handler>
+        </try>
+
+        <!-- Boomi: Generate Error payload (map b1609c5d...) + [SUB]_Error_Handling_Process -->
+        <try doc:name="Try ServiceNow">
+            <ee:transform doc:name="Build ServiceNow incident">
+                <ee:message>
+                    <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    short_description: vars.processName ++ " execution failed",
+    description:       vars.errorMessage,
+    caller_id:         p('snow.callerId'),
+    urgency:           "1",
+    impact:            "1",
+    category:          "Integration",
+    u_execution_id:    vars.executionId,
+    u_environment:     p('env'),
+    u_error_type:      vars.errorType,
+    u_severity:        vars.severity,
+    u_incident_date:   now() as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"}
+}]]></ee:set-payload>
+                </ee:message>
+            </ee:transform>
+
+            <http:request config-ref="ServiceNow_HTTP_Config"
+                          method="POST"
+                          path="/api/now/table/incident"
+                          doc:name="Create ServiceNow incident">
+                <http:headers><![CDATA[#[{ "Content-Type": "application/json", "Accept": "application/json" }]]]></http:headers>
+            </http:request>
+            <error-handler>
+                <on-error-continue doc:name="Ignore ServiceNow failure">
+                    <logger level="WARN" message="Failed to create ServiceNow incident"/>
+                </on-error-continue>
+            </error-handler>
+        </try>
+
+        <!-- Boomi: Throw Exception with error message -->
+        <raise-error type="APP:PROCESS_FAILED"
+                     description="#[vars.processName ++ ' process execution failed due to below Error: ' ++ vars.errorMessage ++ ' Please refer Email or Error table for more details.']"
+                     doc:name="Throw exception"/>
+    </sub-flow>
+
+</mule>
