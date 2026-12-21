@@ -19,7 +19,6 @@ fun setPrecisionZero(val) =
     else
         null
 
-// [Validation]_Product_SFDCtoNS Step 21: SubscriptionType -> Renewable flag
 fun isRenewable(val) =
     if (val == "Renewable") "true" else "false"
 
@@ -88,9 +87,7 @@ fun lookupNsInternalId(key)   = if (!isEmpty(key)) nsInternalIdXref[key] else nu
             }
         },
 
-        // --- Custom Fields (55) ---
         customFieldList: {
-            // Select / List Custom Fields (value.internalId + value.name)
             Revenue_Type: {
                 value: {
                     internalId: lookupNsInternalId(src.IPCRM_Revenue_Type_Values__c),
@@ -164,7 +161,6 @@ fun lookupNsInternalId(key)   = if (!isEmpty(key)) nsInternalIdXref[key] else nu
                 }
             },
 
-            // Scalar / Boolean / String / Date Custom Fields (value)
             EXPENSE_OUT: { value: src.IPCRM_Expense_Out__c },
             GST_Liable: { value: src.IPCRM_GST_Liable__c },
             RCM_Applicable: { value: src.IPCRM_RCM_Applicable__c },

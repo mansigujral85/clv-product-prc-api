@@ -2,7 +2,8 @@
 output application/json
 ---
 {
-    applicationName: vars.processName default Mule::p('app.processName'),
+    applicationName: app.name,
+    flowName: vars.processId default flow.name,
     executionId: vars.executionId default correlationId,
     trackingId: vars.docTrackingId default vars.executionId default correlationId,
     environment: Mule::p('mule.env'),

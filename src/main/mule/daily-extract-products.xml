@@ -1,0 +1,340 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns:email="http://www.mulesoft.org/schema/mule/email"
+	xsi:schemaLocation="
+        http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+        http://www.mulesoft.org/schema/mule/email http://www.mulesoft.org/schema/mule/email/current/mule-email.xsd">
+
+	<flow name="schedule-daily-product-flow"
+		doc:name="schedule-daily-product-flow">
+		<scheduler doc:name="Daily Product Extract Scheduler">
+			<scheduling-strategy>
+				<cron expression="${scheduler.products.cron}"
+					timeZone="${scheduler.timezone}" />
+			</scheduling-strategy>
+		</scheduler>
+
+		<logger level="INFO" doc:name="Log Start"
+			message="Starting ORDERSIMPLIFICATION_DailyExtract_Products execution" />
+
+		<!-- Step 1: Truncate PQINF.XXPQ_SFDC_PRODUCTS via eBS SAPI -->
+		<ee:transform
+			doc:name="Set httpOperation - Truncate Table">
+			<ee:variables>
+				<ee:set-variable variableName="httpOperation"><![CDATA[%dw 2.0
+output application/java
+import buildSapiOperation from dwl::http_operation_builder
+---
+buildSapiOperation('sapi.ebs', {
+    sapiMethod: "POST",
+    targetMethod: "DELETE",
+    correlationId: correlationId,
+    queryParams: {
+        operation: "truncateTable",
+        tableName: p('ebs.tableName.products')
+    }
+})]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref name="common-request-sub-flow"
+			doc:name="Call eBS SAPI - Truncate Table"
+			doc:id="8db8d1f3-5b6d-4bd8-8f8e-bb296c9d75fe" />
+
+		<!-- Step 2: Fetch Dynamic SOQL Query (ID = 5) from Oracle DB via eBS SAPI -->
+		<ee:transform
+			doc:name="Set httpOperation - Get Query By ID">
+			<ee:variables>
+				<ee:set-variable variableName="httpOperation"><![CDATA[%dw 2.0
+output application/java
+import buildSapiOperation from dwl::http_operation_builder
+---
+buildSapiOperation('sapi.ebs', {
+    sapiMethod: "GET",
+    targetMethod: "GET",
+    correlationId: correlationId,
+    queryParams: {
+        operation: "getQueryById",
+        id: p('ebs.queryId.products')
+    }
+})]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref name="common-request-sub-flow"
+			doc:name="Call eBS SAPI - Get Query By ID" target="soqlQuery"
+			targetValue="#[if (payload is Array and !isEmpty(payload)) (payload[0].QUERY default payload[0].query) else if (payload is Object) (payload.QUERY default payload.query) else null]" />
+
+		<!-- Guard: Fail early if Oracle returned no SOQL query -->
+		<choice doc:name="Validate SOQL Query Retrieved">
+			<when expression="#[isEmpty(trim(vars.soqlQuery default ''))]">
+				<raise-error type="APP:SOQL_QUERY_NOT_FOUND"
+					description="#['No SOQL query returned from eBS SAPI for query ID: ' ++ p('ebs.queryId.products')]"
+					doc:name="Raise Missing SOQL Error" />
+			</when>
+			<otherwise>
+				<logger level="INFO" doc:name="Log SOQL query present"
+					doc:id="14392338-4e8f-41aa-b64e-3ecaf7f8d4cf"
+					message="#['Successfully fetched the SOQL query']" />
+			</otherwise>
+		
+</choice>
+
+		<!-- Step 3: Execute SOQL via clv-salesforce-iquest-sys-api (SOQL in JSON 
+			payload) -->
+		<ee:transform
+			doc:name="Set httpOperation - Execute Salesforce Query">
+			<ee:variables>
+				<ee:set-variable variableName="httpOperation"><![CDATA[%dw 2.0
+output application/java
+import buildSapiOperation from dwl::http_operation_builder
+---
+buildSapiOperation('sapi.salesforceIquest', {
+    sapiMethod: "POST",
+    targetMethod: "POST",
+    correlationId: correlationId,
+    queryParams: {
+        operation: "executeQuery"
+    },
+    payload: {
+        query: vars.soqlQuery
+    }
+})]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref name="common-request-sub-flow"
+			doc:name="Call Salesforce SAPI - Execute Query" />
+
+		<!-- Normalize Salesforce response to records array and capture totalRecordCount -->
+		<ee:transform
+			doc:name="Extract Product Records and Count">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+if (!isEmpty(payload) and (payload is Object) and !isEmpty(payload.records))
+    payload.records
+else if (!isEmpty(payload) and (payload is Array))
+    payload
+else
+    []]]></ee:set-payload>
+			</ee:message>
+			<ee:variables>
+				<ee:set-variable variableName="totalRecordCount"><![CDATA[%dw 2.0
+output application/java
+---
+if (!isEmpty(payload) and (payload is Object) and !isEmpty(payload.records))
+    sizeOf(payload.records)
+else if (!isEmpty(payload) and (payload is Array))
+    sizeOf(payload)
+else
+    0]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+
+		<!-- Step 4: Map and Bulk Insert Directly via eBS SAPI (No Queues) -->
+		<choice doc:name="Check Records Returned">
+			<when expression="#[!isEmpty(payload)]">
+				<foreach doc:name="Process Product Batches"
+					batchSize="${ebs.batchInsert.size}">
+					<ee:transform doc:name="Transform to eBS Products">
+						<ee:message>
+							<ee:set-payload
+								resource="dwl/map-to-ebs-products.dwl" />
+						</ee:message>
+					</ee:transform>
+
+					<ee:transform
+						doc:name="Set httpOperation - BatchInsert Products">
+						<ee:variables>
+							<ee:set-variable variableName="httpOperation"><![CDATA[%dw 2.0
+output application/java
+import buildSapiOperation from dwl::http_operation_builder
+---
+buildSapiOperation('sapi.ebs', {
+    sapiMethod: "POST",
+    targetMethod: "POST",
+    correlationId: correlationId,
+    queryParams: {
+        operation: "batchInsert",
+        tableName: p('ebs.tableName.products')
+    },
+    payload: payload
+})]]></ee:set-variable>
+						</ee:variables>
+					</ee:transform>
+
+					<flow-ref name="common-request-sub-flow"
+						doc:name="Call eBS SAPI - BatchInsert Products"
+						doc:id="cff80585-e13f-49f1-bafc-1e64e3290af8" />
+
+					<logger level="INFO" doc:name="Log Batch Success"
+						message="#['Batch #' ++ (vars.counter as String) ++ ' inserted into ' ++ p('ebs.tableName.products')]" />
+				</foreach>
+			</when>
+			<otherwise>
+				<logger level="INFO" doc:name="Log No Records"
+					message="Salesforce SAPI returned 0 product records" />
+			</otherwise>
+		</choice>
+
+		<!-- Step 5: Send Success Completion Email -->
+		<set-variable variableName="isErrorNotification"
+			value="#[false]" doc:name="Set Notification Type - SUCCESS" />
+		<flow-ref name="send-notification-email-subflow"
+			doc:name="Send Success Completion Email" />
+
+		<logger level="INFO" doc:name="Log Completion"
+			message="#['Completed ORDERSIMPLIFICATION_DailyExtract_Products execution. Total records processed: ' ++ ((vars.totalRecordCount default 0) as String)]" />
+
+		<error-handler>
+			<on-error-propagate type="ANY"
+				enableNotifications="true" logException="true">
+				<!-- Capture error message immediately (Mirrors pub.flow:getLastError) -->
+				<set-variable variableName="errorMessage"
+					value="#[if (!isEmpty(error.description)) error.description else 'Unknown Error']"
+					doc:name="Capture Error Message" />
+
+				<choice doc:name="Check If Non-Email Error">
+					<when expression="#[error.errorType.namespace != 'EMAIL']">
+						<try doc:name="Try Send Error Alert Email">
+							<set-variable variableName="isErrorNotification"
+								value="#[true]" doc:name="Set Notification Type - ERROR" />
+							<flow-ref name="send-notification-email-subflow"
+								doc:name="Send Error Alert Email" />
+							<error-handler>
+								<!-- Prevent an SMTP outage from masking the original error -->
+								<on-error-continue type="ANY"
+									logException="true">
+									<logger level="ERROR" doc:name="Log Error Email Failure"
+										message="#['Failed to send error alert email: ' ++ (error.description default 'Unknown SMTP error')]" />
+								</on-error-continue>
+							</error-handler>
+						</try>
+					</when>
+					<otherwise>
+						<logger level="ERROR" doc:name="Log SMTP Failure"
+							message="#['SMTP notification failed: ' ++ vars.errorMessage]" />
+					</otherwise>
+				</choice>
+			</on-error-propagate>
+		</error-handler>
+	</flow>
+
+	<!-- ========================================================================= -->
+	<!-- SHARED SUB-FLOWS -->
+	<!-- ========================================================================= -->
+	<sub-flow name="load-notification-metadata-subflow"
+		doc:name="load-notification-metadata-subflow">
+		<!-- Get EBS Environment (Replaces SmtpDynamic:theEnvironment) -->
+		<ee:transform
+			doc:name="Set httpOperation - Get EBS Environment">
+			<ee:variables>
+				<ee:set-variable variableName="httpOperation"><![CDATA[%dw 2.0
+output application/java
+import buildSapiOperation from dwl::http_operation_builder
+---
+buildSapiOperation('sapi.ebs', {
+    sapiMethod: "GET",
+    targetMethod: "GET",
+    correlationId: correlationId,
+    queryParams: {
+        operation: "getEnvironment"
+    }
+})]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref name="common-request-sub-flow"
+			doc:name="Call eBS SAPI - Get Environment" target="ebsEnvironment"
+			targetValue="#[if (payload is Array and !isEmpty(payload) and !isEmpty(payload[0].EBS_ENVIRONMENT)) payload[0].EBS_ENVIRONMENT else if (payload is Object and !isEmpty(payload.EBS_ENVIRONMENT)) payload.EBS_ENVIRONMENT else p('ebs.defaultEnvironment')]"
+			doc:id="994ab4f8-0af2-4adb-b555-4de6ae581adc" />
+
+		<!-- Get Email Addresses (Replaces SmtpDynamic:theEmailAddress) -->
+		<ee:transform
+			doc:name="Set httpOperation - Get Email Addresses">
+			<ee:variables>
+				<ee:set-variable variableName="httpOperation"><![CDATA[%dw 2.0
+output application/java
+import buildSapiOperation from dwl::http_operation_builder
+---
+buildSapiOperation('sapi.ebs', {
+    sapiMethod: "GET",
+    targetMethod: "GET",
+    correlationId: correlationId,
+    queryParams: {
+        operation: "getEmailAddresses",
+        P_PROCESS: p('ebs.processName.products')
+    }
+})]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref name="common-request-sub-flow"
+			doc:name="Call eBS SAPI - Get Email Addresses"
+			target="emailAddresses"
+			targetValue="#[if (payload is Array and !isEmpty(payload) and !isEmpty(payload[0].EMAIL_ADDRESSES)) payload[0].EMAIL_ADDRESSES else if (payload is Object and !isEmpty(payload.EMAIL_ADDRESSES)) payload.EMAIL_ADDRESSES else p('smtp.fallbackTo')]"
+			doc:id="995781dd-7e36-4e27-bbfb-0614a4b82f81" />
+	</sub-flow>
+
+	<sub-flow name="send-notification-email-subflow"
+		doc:name="send-notification-email-subflow">
+		<!-- Load eBS Environment and Email Recipients once on demand (with YAML 
+			fallback) -->
+		<choice doc:name="Check Notification Metadata Loaded">
+			<when
+				expression="#[isEmpty(vars.ebsEnvironment) or isEmpty(vars.emailAddresses)]">
+				<try doc:name="Try Load Notification Metadata">
+					<flow-ref name="load-notification-metadata-subflow"
+						doc:name="Load Notification Metadata" />
+					<error-handler>
+						<on-error-continue type="ANY"
+							logException="true">
+							<logger level="WARN" doc:name="Log Metadata Fallback"
+								message="Failed to fetch notification metadata from eBS SAPI; using fallback properties" />
+						</on-error-continue>
+					</error-handler>
+				</try>
+			</when>
+		</choice>
+
+		<!-- Build Subject, Recipients, and Body for Success or Error -->
+		<ee:transform
+			doc:name="Build Email Subject, Recipients and Body">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+output text/plain
+var recordCount = (vars.totalRecordCount default 0) as String
+---
+if (vars.isErrorNotification == true)
+    vars.errorMessage default "Unknown Error"
+else
+    "Total " ++ recordCount ++ " records processed successfully."]]></ee:set-payload>
+			</ee:message>
+			<ee:variables>
+				<ee:set-variable variableName="emailSubject"><![CDATA[%dw 2.0
+output application/java
+var env = if (!isEmpty(vars.ebsEnvironment)) vars.ebsEnvironment else p('ebs.defaultEnvironment')
+---
+if (vars.isErrorNotification == true)
+    "********Error in Execution Of ScheduleDailyProduct - " ++ env ++ "********"
+else
+    "********Execution Of ScheduleDailyProduct - " ++ env ++ "********"]]></ee:set-variable>
+				<ee:set-variable variableName="recipientList"><![CDATA[%dw 2.0
+output application/java
+var rawEmails = (if (!isEmpty(vars.emailAddresses)) vars.emailAddresses else p('smtp.fallbackTo')) default ""
+---
+(rawEmails splitBy /[,;]/) map trim($) filter !isEmpty($)]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+
+		<email:send doc:name="Send SMTP Notification"
+			config-ref="SMTP_Config" fromAddress="${smtp.from}"
+			toAddresses="#[vars.recipientList]" subject="#[vars.emailSubject]">
+			<email:body contentType="text/plain">
+				<email:content><![CDATA[#[payload]]]></email:content>
+			</email:body>
+		</email:send>
+	</sub-flow>
+
+</mule>
